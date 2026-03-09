@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mandelbrot</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #000; overflow: hidden; width: 100vw; height: 100vh; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+let W, H;
+
+function resize() {
+  W = canvas.width  = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+// Deep zoom target — seahorse valley spiral
+const TARGET_RE = -0.7453954;
+const TARGET_IM =  0.1125012;
+
+let zoom = 1.0;
+const ZOOM_SPEED = 1.009;
+let maxIter = 128;
+
+function colorFromIter(iter, zr, zi, maxI) {
+  if (iter === maxI) return [0, 0, 0];
+  const log2 = Math.log(zr * zr + zi * zi) / 2;
+  const nu = Math.log(log2 / Math.log(2)) / Math.log(2);
+  const smooth = (iter + 1 - nu) / maxI;
+  const t = smooth * 12.0 * Math.PI;
+  const r = Math.floor(128 + 127 * Math.sin(t));
+  const g = Math.floor(128 + 127 * Math.sin(t + 2.094));
+  const b = Math.floor(128 + 127 * Math.sin(t + 4.188));
+  return [r, g, b];
+}
+
+function mandelbrot(cr, ci, maxI) {
+  let zr = 0, zi = 0;
+  for (let i = 0; i < maxI; i++) {
+    const zr2 = zr * zr, zi2 = zi * zi;
+    if (zr2 + zi2 > 4) return [i, zr, zi];
+    zi = 2 * zr * zi + ci;
+    zr = zr2 - zi2 + cr;
+  }
+  return [maxI, zr, zi];
+}
+
+let imgData = null;
+let renderID = 0;
+let renderRow = 0;
+let pendingRender = false;
+
+function startRender() {
+  renderID++;
+  renderRow = 0;
+  pendingRender = true;
+  if (!imgData || imgData.width !== W || imgData.height !== H) {
+    imgData = ctx.createImageData(W, H);
+  }
+}
+
+function renderChunk(id) {
+  if (id !== renderID) return;
+
+  const ROWS = 24;
+  const scale = 3.5 / zoom;
+  const aspect = W / H;
+  const scaleX = scale * (aspect > 1 ? aspect : 1) / W;
+  const scaleY = scale * (aspect < 1 ? 1 / aspect : 1) / H;
+  const data = imgData.data;
+  const endRow = Math.min(renderRow + ROWS, H);
+
+  for (let py = renderRow; py < endRow; py++) {
+    for (let px = 0; px < W; px++) {
+      const cr = TARGET_RE + (px - W / 2) * scaleX;
+      const ci = TARGET_IM - (py - H / 2) * scaleY;
+      const [iter, zr, zi] = mandelbrot(cr, ci, maxIter);
+      const [r, g, b] = colorFromIter(iter, zr, zi, maxIter);
+      const idx = (py * W + px) * 4;
+      data[idx]     = r;
+      data[idx + 1] = g;
+      data[idx + 2] = b;
+      data[idx + 3] = 255;
+    }
+  }
+
+  renderRow = endRow;
+
+  if (renderRow >= H) {
+    ctx.putImageData(imgData, 0, 0);
+    pendingRender = false;
+  } else {
+    requestAnimationFrame(() => renderChunk(id));
+  }
+}
+
+let lastTrigger = 0;
+const INTERVAL = 55;
+
+function animate(ts) {
+  requestAnimationFrame(animate);
+  zoom *= ZOOM_SPEED;
+  maxIter = Math.min(1024, Math.floor(64 + Math.log(zoom) * 30));
+
+  if (!pendingRender && ts - lastTrigger > INTERVAL) {
+    lastTrigger = ts;
+    startRender();
+    renderChunk(renderID);
+  }
+}
+
+startRender();
+renderChunk(renderID);
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
